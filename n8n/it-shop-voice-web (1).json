@@ -1,0 +1,96 @@
+{
+  "name": "it-shop-voice-web",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "it-shop-voice",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "34468584-a7c0-4549-85df-b330a6e684ea",
+      "name": "Webhook",
+      "webhookId": "62f00d78-a126-4597-aab7-87bfabeeb18b"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "=application/json; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        416,
+        0
+      ],
+      "id": "594a9952-0d97-40ed-b304-61cce64c9937",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// รับข้อมูลที่ส่งมาจาก Next.js\nconst transcript = ($json.body?.transcript || \"\").toLowerCase();\nconst items = $json.body?.items || [];\n\n\n// ดักจับคำสั่ง \"แสดงรถทั้งหมด\" (Command Mode)\n\nif (transcript.includes(\"แสดงรถทั้งหมด\") || transcript.includes(\"มีรถอะไรบ้าง\") || transcript.includes(\"โชว์รถทั้งหมด\")) {\n  const allCars = items.filter(item => item.category === \"Car\");\n  return [{\n    json: {\n      transcript,\n      answer: \"ได้เลยครับบอส! นี่คือรายชื่อรถเฟอร์รารี่ทั้งหมดที่เรามีข้อมูลครับ\",\n      matches: allCars, // ส่งเฉพาะที่เป็นรถไปแสดงผล\n      isShowAll: true\n    }\n  }];\n}\n\n\n// โหมด Easter Eggs (คงเดิมแต่ปรับแต่งเล็กน้อย)\n\nif (transcript.includes(\"สีประจำบริษัท\") || (transcript.includes(\"สี\") && transcript.includes(\"ไม่ใช่สีแดง\"))) {\n  return [{\n    json: {\n      transcript,\n      answer: \"หลายคนคิดว่าเป็นสีแดงครับบอส แต่สีประจำบริษัทที่แท้จริงคือ 'สีเหลือง (Giallo Modena)' ครับ!\",\n      matches: []\n    }\n  }];\n}\n\nif (\n  (transcript.includes(\"suv\") || transcript.includes(\"เอสยูวี\")) && \n  (transcript.includes(\"มีรถ\") || transcript.includes(\"รุ่นไหน\") || transcript.includes(\"ใหม่\"))\n) {\n  return [{\n    json: {\n      transcript,\n      answer: \"ชู่ววว... บอสครับ อย่าพูดคำว่า SUV หรือ เอสยูวี ให้วิศวกรที่มาราเนลโลได้ยินเชียวนะครับ... รุ่น Purosangue ของเราคือ FUV หรือ Ferrari Utility Vehicle เท่านั้นครับ\",\n      isWhisper: true, \n      matches: items.filter(i => i.id === \"FER-008\"), // ส่งข้อมูล Purosangue ไปด้วยเลย\n    }\n  }];\n}\n\n// ฟังก์ชันให้คะแนน (Scoring Logic)\n\nfunction scoreItem(item) {\n  let score = 0;\n  const name = (item.name || \"\").toLowerCase();\n  const tags = Array.isArray(item.tags) ? item.tags.map(t => t.toLowerCase()) : [];\n  const description = (item.description || \"\").toLowerCase();\n\n  // A. เช็คจากชื่อ (แม่นยำสูงสุด)\n  if (transcript.includes(name) || name.includes(transcript)) score += 100;\n\n  // B. เช็คจาก Tags\n  for (const tag of tags) {\n    if (transcript.includes(tag)) score += 30;\n  }\n\n  // C. ดักจับคำถามหมวดหมู่ (เพื่อไม่ให้ประวัติศาสตร์มาปนเวลาถามเรื่องรถ)\n  if (transcript.includes(\"รถ\") || transcript.includes(\"รุ่น\")) {\n    if (item.category === \"Car\") score += 50; \n    else score -= 50; // ถ้าถามหา \"รถ\" แต่ข้อมูลเป็น \"คน\" หรือ \"ประวัติ\" ให้ลดคะแนนลง\n  }\n\n  // D. คำถามเฉพาะทาง (คงเดิม)\n  if ((transcript.includes(\"ผู้ก่อตั้ง\") || transcript.includes(\"ใครตั้ง\")) && item.category === \"Person\") score += 150;\n  if ((transcript.includes(\"โลโก้\") || transcript.includes(\"ม้า\")) && item.id === \"FER-016\") score += 150;\n  \n  // E. ดักปี (ถ้าพูดปีมา ให้ความสำคัญสูงสุด)\n  if (item.year && transcript.includes(item.year.toString())) score += 200;\n\n  return score;\n}\n\n// ประมวลผลและส่งคำตอบ\n\nconst matches = items\n  .map((item) => ({ ...item, score: scoreItem(item) }))\n  .filter((item) => item.score > 20) // กรองเอาเฉพาะที่มีความเกี่ยวข้องจริง\n  .sort((a, b) => b.score - a.score);\n\nlet answer = \"\";\nif (!transcript) {\n  answer = \"ระบบ Scuderia พร้อมครับ บอสอยากทราบข้อมูลรถรุ่นไหน หรือประวัติส่วนไหนครับ?\";\n} else if (matches.length === 0) {\n  answer = `ขออภัยครับบอส ผมหาข้อมูลเกี่ยวกับ \"${transcript}\" ไม่เจอ ลองถามถึงรุ่นรถหรือประวัติผู้ก่อตั้งดูไหมครับ?`;\n} else {\n  const topMatch = matches[0];\n  answer = `ข้อมูลที่บอสต้องการคือ ${topMatch.name} ครับ: ${topMatch.description}`;\n}\n\nreturn [{\n  json: {\n    transcript,\n    answer,\n    matches: matches.slice(0, 3) // ส่งตัวเลือกที่ดีที่สุด 3 อันไปให้ UI\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        0
+      ],
+      "id": "ebec612f-dc26-4956-a4ad-879cc13ccd9e",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5e22184a-a97f-448f-99ad-aaa891575479",
+  "meta": {
+    "instanceId": "db24bb6f59d5082ab421c8e959a9520b53c9847322ae267f6756b9eb03df4593"
+  },
+  "id": "m4LD0yPXHeQURKNq",
+  "tags": []
+}
